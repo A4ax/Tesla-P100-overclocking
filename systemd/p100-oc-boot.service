@@ -1,0 +1,14 @@
+[Unit]
+Description=Tesla P100 RAM-vBIOS / HBM PLL overclock
+After=systemd-udevd.service local-fs.target
+Before=display-manager.service gdm.service gdm3.service docker.service containerd.service nvidia-persistenced.service nvidia-cdi-refresh.service nvidia-cdi-refresh.path
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/p100-oc-boot.sh
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
