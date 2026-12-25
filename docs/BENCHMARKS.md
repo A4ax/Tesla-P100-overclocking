@@ -151,7 +151,6 @@ most startup time is reading ~20 GiB of experts from disk. It was not applied.
   measured similar short-prompt throughput (~1,955 tok/s prefill) and did not
   fix higher-clock GPC5 failures. The final toolkit restores the tested
   all-four-domain profile.
-- Raising the power table above 300 W only changes limits/telemetry; stock
-  P100 PCIe power delivery (8-pin + slot/VRM) is not rated for 450–650 W.
+- Raising the power table above 300 W only changes limits/telemetry.
   Real high-wattage operation would require hardware power modifications and
   cooling validation.

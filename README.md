@@ -9,9 +9,8 @@ where the card is used for local LLM inference.
 > This is unsupported, out-of-spec hardware overclocking. It can corrupt GPU
 > memory/register-file state, hang the driver, cause persistent ECC errors,
 > retire HBM pages, or make the machine unbootable until a power cycle.
-> `300 W` operation is also outside the stock PCIe board rating. Use a card
-> you can afford to lose, keep backups, and read [docs/RISKS.md](docs/RISKS.md)
-> before installing.
+> Use a card you can afford to lose, keep backups, and read
+> [docs/RISKS.md](docs/RISKS.md) before installing.
 >
 > This repository is a **tested snapshot**, not a general-purpose tuning
 > framework. The included stable profile is fixed to **1556 MHz core**. Do not
