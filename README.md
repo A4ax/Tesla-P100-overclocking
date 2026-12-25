@@ -1,4 +1,4 @@
-# Tesla P100 (GP100) Overclock Toolkit
+# Tesla P100 Overclocking
 
 RAM-vBIOS core overclock, HBM2 PLL overclock and boot-persistence scripts for
 the **Tesla P100 PCIe 16GB** (`10de:15f8`, GP100), written for Linux systems
