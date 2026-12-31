@@ -41,43 +41,150 @@ static u16 rd16(const unsigned char *p)
 static void wr16(unsigned char *p, u16 v)
 { p[0]=(unsigned char)(v & 0xff); p[1]=(unsigned char)(v >> 8); }
 
-static int patch_p100_buffer(unsigned char *buf, u32 len, u32 mhz)
+struct p100_layout {
+    const char *name;
+    u32 pstate_sites[4];
+    u32 vp_sites[2];
+    u32 mem_pll_sites[2];
+    u32 mem_packed_sites[5];
+    u32 mem_table_sites[2];
+    u32 vfe_sites[2];
+    u32 avfs_sites[20];
+    u32 pwr_sites[2];
+};
+
+static const u32 avfs_old[20] = {
+    0xc627df38U, 0x4076189bU, 0xb93c8cbeU, 0x415bef28U, 0xbc15b786U,
+    0x3c83e747U, 0xb1a5830cU, 0xbb700072U, 0xb6feb7bdU, 0xb60cf7a1U,
+    0xc627df38U, 0x4076189bU, 0xb93c8cbeU, 0x415bef28U, 0xbc15b786U,
+    0x3c83e747U, 0xb1a5830cU, 0xbb700072U, 0xb6feb7bdU, 0xb60cf7a1U
+};
+
+static const u32 avfs_1443_new[20] = {
+    0xc6365724U, 0x4085a73cU, 0xb94ccce7U, 0x416ee3c8U, 0xbc229ee0U,
+    0x3c8f4598U, 0xb1b3c6e6U, 0xbb8257ebU, 0xb70a55eaU, 0xb6191deeU,
+    0xc6365724U, 0x4085a73cU, 0xb94ccce7U, 0x416ee3c8U, 0xbc229ee0U,
+    0x3c8f4598U, 0xb1b3c6e6U, 0xbb8257ebU, 0xb70a55eaU, 0xb6191deeU
+};
+
+static const u32 avfs_1556_new[20] = {
+    0xc644aeb8U, 0x40902a74U, 0xb95ce8baU, 0x4180d703U, 0xbc2f6960U,
+    0x3c9a8a7dU, 0xb1c1eadbU, 0xbb8c987eU, 0xb715376aU, 0xb6252911U,
+    0xc644aeb8U, 0x40902a74U, 0xb95ce8baU, 0x4180d703U, 0xbc2f6960U,
+    0x3c9a8a7dU, 0xb1c1eadbU, 0xbb8c987eU, 0xb715376aU, 0xb6252911U
+};
+
+static const struct p100_layout p100_layouts[] = {
+    {
+        .name = "86.00.4D.00.01 (PCIR 0x85)",
+        .pstate_sites = {0xbb38U, 0xbb3eU, 0xbb44U, 0xbb50U},
+        .vp_sites = {0xbbd7U, 0xbc00U},
+        .mem_pll_sites = {0x9620U, 0x8c20U},
+        .mem_packed_sites = {0xbb4aU, 0xbb91U, 0xbc35U, 0xbc5eU, 0xbc87U},
+        .mem_table_sites = {0x80ecU, 0xbb48U},
+        .vfe_sites = {0xc200U, 0xc290U},
+        .avfs_sites = {
+            0xc2a8U, 0xc2acU, 0xc2b0U, 0xc2c4U, 0xc2c8U,
+            0xc2dcU, 0xc2e0U, 0xc2f4U, 0xc30cU, 0xc324U,
+            0xc380U, 0xc384U, 0xc388U, 0xc39cU, 0xc3a0U,
+            0xc3b4U, 0xc3b8U, 0xc3ccU, 0xc3e4U, 0xc3fcU
+        },
+        .pwr_sites = {0xcdfcU, 0xce00U},
+    },
+    {
+        .name = "86.00.41.00.06 (PCIR 0x84)",
+        .pstate_sites = {0xbb26U, 0xbb2cU, 0xbb32U, 0xbb3eU},
+        .vp_sites = {0xbbc3U, 0xbbecU},
+        .mem_pll_sites = {0x9625U, 0U},
+        .mem_packed_sites = {0xbb38U, 0xbb7dU, 0xbc21U, 0xbc4aU, 0xbc73U},
+        .mem_table_sites = {0x80e4U, 0xbb36U},
+        .vfe_sites = {0xc1ecU, 0xc27cU},
+        .avfs_sites = {
+            0xc294U, 0xc298U, 0xc29cU, 0xc2b0U, 0xc2b4U,
+            0xc2c8U, 0xc2ccU, 0xc2e0U, 0xc2f8U, 0xc310U,
+            0xc36cU, 0xc370U, 0xc374U, 0xc388U, 0xc38cU,
+            0xc3a0U, 0xc3a4U, 0xc3b8U, 0xc3d0U, 0xc3e8U
+        },
+        .pwr_sites = {0xcdd7U, 0xcddbU},
+    },
+};
+
+static int layout_matches(unsigned char *buf, u32 len, const struct p100_layout *lay)
 {
-    static const u32 pstate_sites[4] = {0xbb38, 0xbb3e, 0xbb44, 0xbb50};
-    static const u32 vp_sites[2] = {0xbbd7, 0xbc00};
-    unsigned char *p; u32 i, sum, old, newv, v, val2;
-    if (!buf || len < 0x40000) return 0;
+    unsigned char *p; u32 i; int found;
     for (i=0;i<4;i++) {
-        p = rom_map(buf,len,pstate_sites[i],4);
-        if (!p) return 0;
-        old = rd32(p);
-        if (((old >> 14) & 0x3fffU) != 0x0a61U) return 0;
+        p = rom_map(buf,len,lay->pstate_sites[i],4);
+        if (!p || ((rd32(p) >> 14) & 0x3fffU) != 0x0a61U) return 0;
     }
     for (i=0;i<2;i++) {
-        p = rom_map(buf,len,vp_sites[i],4);
-        if (!p) return 0;
-        if (rd32(p) != 0x02984a61U) return 0;
+        p = rom_map(buf,len,lay->vp_sites[i],4);
+        if (!p || rd32(p) != 0x02984a61U) return 0;
     }
-    if (mhz == 0 && power_w == 0) {
-        pr_info("vbios_patch: P100 VBIOS buffer detected len=0x%x first=%02x%02x%02x%02x\n",
+    for (i=0;i<2;i++) {
+        p = rom_map(buf,len,lay->vfe_sites[i],4);
+        if (!p || rd32(p) != 0x45261000U) return 0;
+    }
+    for (i=0;i<20;i++) {
+        p = rom_map(buf,len,lay->avfs_sites[i],4);
+        if (!p || rd32(p) != avfs_old[i]) return 0;
+    }
+    found = 0;
+    for (i=0;i<2;i++) {
+        if (!lay->mem_pll_sites[i]) continue;
+        p = rom_map(buf,len,lay->mem_pll_sites[i],4);
+        if (p && rd32(p) == 0x00013501U) { found = 1; break; }
+    }
+    if (!found) return 0;
+    for (i=0;i<5;i++) {
+        p = rom_map(buf,len,lay->mem_packed_sites[i],4);
+        if (!p || rd32(p) != 0x00b2c2cbU) return 0;
+    }
+    for (i=0;i<2;i++) {
+        p = rom_map(buf,len,lay->mem_table_sites[i],2);
+        if (!p || rd16(p) != 0x02cbU) return 0;
+    }
+    for (i=0;i<2;i++) {
+        p = rom_map(buf,len,lay->pwr_sites[i],4);
+        if (!p || rd32(p) != 0x0003d090U) return 0;
+    }
+    return 1;
+}
+
+static const struct p100_layout *find_layout(unsigned char *buf, u32 len)
+{
+    u32 i;
+    for (i = 0; i < sizeof(p100_layouts) / sizeof(p100_layouts[0]); i++)
+        if (layout_matches(buf, len, &p100_layouts[i])) return &p100_layouts[i];
+    return NULL;
+}
+
+static int patch_p100_buffer(unsigned char *buf, u32 len, u32 mhz)
+{
+    const struct p100_layout *lay;
+    const u32 *avfs_new;
+    unsigned char *p; u32 i, sum, old, newv, v, val2 = 0;
+    if (!buf || len < 0x40000) return 0;
+    lay = find_layout(buf, len);
+    if (!lay) {
+        pr_info("vbios_patch: P100 VBIOS buffer len=0x%x first=%02x%02x%02x%02x does not match any known layout\n",
                 len, buf[0],buf[1],buf[2],buf[3]);
-        return 1;
+        return 0;
     }
-    pr_info("vbios_patch: P100 VBIOS buffer detected len=0x%x first=%02x%02x%02x%02x\n",
-            len, buf[0],buf[1],buf[2],buf[3]);
+    pr_info("vbios_patch: P100 VBIOS buffer detected len=0x%x first=%02x%02x%02x%02x layout=%s\n",
+            len, buf[0],buf[1],buf[2],buf[3], lay->name);
+    if (mhz == 0 && power_w == 0 && mem_ndiv == 0) return 1;
     if (mem_ndiv) {
-        static const u32 mem_pll_sites[2] = {0x9620U, 0x8c20U};
-        static const u32 mem_packed_sites[5] = {0xbb4aU, 0xbb91U, 0xbc35U, 0xbc5eU, 0xbc87U};
         u32 mem_site = 0, mhz_t = (u32) ((mem_ndiv * 27UL) / 2UL);
         u32 packed = (mhz_t << 14) | mhz_t;
         if (mem_ndiv < 53 || mem_ndiv > 80) return 0;
         for (i = 0; i < 2; ++i) {
-            p = rom_map(buf, len, mem_pll_sites[i], 4);
-            if (p && rd32(p) == 0x00013501U) { mem_site = mem_pll_sites[i]; break; }
+            u32 site = lay->mem_pll_sites[i];
+            p = site ? rom_map(buf, len, site, 4) : NULL;
+            if (p && rd32(p) == 0x00013501U) { mem_site = site; break; }
         }
         if (!mem_site) return 0;
         for (i = 0; i < 5; ++i) {
-            p = rom_map(buf, len, mem_packed_sites[i], 4);
+            p = rom_map(buf, len, lay->mem_packed_sites[i], 4);
             if (!p || rd32(p) != 0x00b2c2cbU) return 0;
         }
         p = rom_map(buf, len, mem_site, 4);
@@ -87,18 +194,17 @@ static int patch_p100_buffer(unsigned char *buf, u32 len, u32 mhz)
         pr_info("vbios_patch: HBM2 memory PLL NDIV %lu -> %u MHz (word 0x%x -> 0x%x at logical 0x%x)\n",
                 mem_ndiv, mhz_t, old, newv, mem_site);
         for (i = 0; i < 5; ++i) {
-            p = rom_map(buf, len, mem_packed_sites[i], 4);
+            p = rom_map(buf, len, lay->mem_packed_sites[i], 4);
             wr32(p, packed);
-            pr_info("vbios_patch: packed memory clock field 0x%x -> %u MHz (0x%08x)\n", mem_packed_sites[i], mhz_t, packed);
+            pr_info("vbios_patch: packed memory clock field 0x%x -> %u MHz (0x%08x)\n", lay->mem_packed_sites[i], mhz_t, packed);
         }
         {
-            static const u32 mem_table_sites[2] = {0x80ecU, 0xbb48U};
             u16 target = (u16) mhz_t;
             for (i = 0; i < 2; ++i) {
-                p = rom_map(buf, len, mem_table_sites[i], 2);
+                p = rom_map(buf, len, lay->mem_table_sites[i], 2);
                 if (p && rd16(p) == 0x02cbU) {
                     wr16(p, target);
-                    pr_info("vbios_patch: memory clock table site 0x%x 715 -> %u MHz\n", mem_table_sites[i], target);
+                    pr_info("vbios_patch: memory clock table site 0x%x 715 -> %u MHz\n", lay->mem_table_sites[i], target);
                 }
             }
         }
@@ -106,103 +212,47 @@ static int patch_p100_buffer(unsigned char *buf, u32 len, u32 mhz)
     if (mhz != 0) {
         val2 = (((u32)mhz * 2U) + (mhz == 1556U ? 1U : 0U)) & 0x3fffU;
         {
-            static const u32 vfe_sites[2] = {0xc200, 0xc290};
             u32 fbits = (val2 == 0) ? 0 : ({ int e = 31 - __builtin_clz(val2); ((u32)(e + 127) << 23) | ((val2 << (23 - e)) & 0x7fffffU); });
             for (i=0;i<2;i++) {
-                p = rom_map(buf,len,vfe_sites[i],4);
+                p = rom_map(buf,len,lay->vfe_sites[i],4);
                 if (!p || rd32(p) != 0x45261000U) return 0;
             }
             for (i=0;i<2;i++) {
-                p = rom_map(buf,len,vfe_sites[i],4);
+                p = rom_map(buf,len,lay->vfe_sites[i],4);
                 wr32(p, fbits);
             }
         }
-    if (mhz == 1443U) {
-        static const struct { u32 off, oldv, newv; } avfs[] = {
-        {0xc2a8U, 0xc627df38U, 0xc6365724U},
-        {0xc2acU, 0x4076189bU, 0x4085a73cU},
-        {0xc2b0U, 0xb93c8cbeU, 0xb94ccce7U},
-        {0xc2c4U, 0x415bef28U, 0x416ee3c8U},
-        {0xc2c8U, 0xbc15b786U, 0xbc229ee0U},
-        {0xc2dcU, 0x3c83e747U, 0x3c8f4598U},
-        {0xc2e0U, 0xb1a5830cU, 0xb1b3c6e6U},
-        {0xc2f4U, 0xbb700072U, 0xbb8257ebU},
-        {0xc30cU, 0xb6feb7bdU, 0xb70a55eaU},
-        {0xc324U, 0xb60cf7a1U, 0xb6191deeU},
-        {0xc380U, 0xc627df38U, 0xc6365724U},
-        {0xc384U, 0x4076189bU, 0x4085a73cU},
-        {0xc388U, 0xb93c8cbeU, 0xb94ccce7U},
-        {0xc39cU, 0x415bef28U, 0x416ee3c8U},
-        {0xc3a0U, 0xbc15b786U, 0xbc229ee0U},
-        {0xc3b4U, 0x3c83e747U, 0x3c8f4598U},
-        {0xc3b8U, 0xb1a5830cU, 0xb1b3c6e6U},
-        {0xc3ccU, 0xbb700072U, 0xbb8257ebU},
-        {0xc3e4U, 0xb6feb7bdU, 0xb70a55eaU},
-        {0xc3fcU, 0xb60cf7a1U, 0xb6191deeU}
-        };
-        for (i = 0; i < sizeof(avfs)/sizeof(avfs[0]); i++) {
-            p = rom_map(buf,len,avfs[i].off,4);
-            if (!p || rd32(p) != avfs[i].oldv) return 0;
+    if (mhz == 1443U || mhz == 1556U) {
+        avfs_new = (mhz == 1443U) ? avfs_1443_new : avfs_1556_new;
+        for (i = 0; i < 20; i++) {
+            p = rom_map(buf,len,lay->avfs_sites[i],4);
+            if (!p || rd32(p) != avfs_old[i]) return 0;
         }
-        for (i = 0; i < sizeof(avfs)/sizeof(avfs[0]); i++) {
-            p = rom_map(buf,len,avfs[i].off,4);
-            wr32(p, avfs[i].newv);
+        for (i = 0; i < 20; i++) {
+            p = rom_map(buf,len,lay->avfs_sites[i],4);
+            wr32(p, avfs_new[i]);
         }
-        pr_info("vbios_patch: scaled VFE AVFS quadratic curve for 1443 MHz\n");
-    }
-    else if (mhz == 1556U) {
-        static const struct { u32 off, oldv, newv; } avfs1556[] = {
-            {0xc2a8U, 0xc627df38U, 0xc644aeb8U},
-            {0xc2acU, 0x4076189bU, 0x40902a74U},
-            {0xc2b0U, 0xb93c8cbeU, 0xb95ce8baU},
-            {0xc2c4U, 0x415bef28U, 0x4180d703U},
-            {0xc2c8U, 0xbc15b786U, 0xbc2f6960U},
-            {0xc2dcU, 0x3c83e747U, 0x3c9a8a7dU},
-            {0xc2e0U, 0xb1a5830cU, 0xb1c1eadbU},
-            {0xc2f4U, 0xbb700072U, 0xbb8c987eU},
-            {0xc30cU, 0xb6feb7bdU, 0xb715376aU},
-            {0xc324U, 0xb60cf7a1U, 0xb6252911U},
-            {0xc380U, 0xc627df38U, 0xc644aeb8U},
-            {0xc384U, 0x4076189bU, 0x40902a74U},
-            {0xc388U, 0xb93c8cbeU, 0xb95ce8baU},
-            {0xc39cU, 0x415bef28U, 0x4180d703U},
-            {0xc3a0U, 0xbc15b786U, 0xbc2f6960U},
-            {0xc3b4U, 0x3c83e747U, 0x3c9a8a7dU},
-            {0xc3b8U, 0xb1a5830cU, 0xb1c1eadbU},
-            {0xc3ccU, 0xbb700072U, 0xbb8c987eU},
-            {0xc3e4U, 0xb6feb7bdU, 0xb715376aU},
-            {0xc3fcU, 0xb60cf7a1U, 0xb6252911U}
-        };
-        for (i = 0; i < sizeof(avfs1556)/sizeof(avfs1556[0]); i++) {
-            p = rom_map(buf,len,avfs1556[i].off,4);
-            if (!p || rd32(p) != avfs1556[i].oldv) return 0;
-        }
-        for (i = 0; i < sizeof(avfs1556)/sizeof(avfs1556[0]); i++) {
-            p = rom_map(buf,len,avfs1556[i].off,4);
-            wr32(p, avfs1556[i].newv);
-        }
-        pr_info("vbios_patch: scaled VFE AVFS quadratic curve for 1556 MHz\n");
+        pr_info("vbios_patch: scaled VFE AVFS quadratic curve for %u MHz\n", mhz);
     }
         for (i=0;i<4;i++) {
-            p = rom_map(buf,len,pstate_sites[i],4);
+            p = rom_map(buf,len,lay->pstate_sites[i],4);
             old = rd32(p);
             newv = (old & ~0x0fffc000U) | ((val2 & 0x3fffU) << 14);
             wr32(p,newv);
         }
         v = val2; newv = (v & 0x3fffU) | ((v & 0x3fffU) << 14);
         for (i=0;i<2;i++) {
-            p = rom_map(buf,len,vp_sites[i],4);
+            p = rom_map(buf,len,lay->vp_sites[i],4);
             wr32(p,newv);
         }
     }
     if (power_w) {
-        static const u32 pwr_sites[2] = {0xcdfc, 0xce00};
         u32 pw = (u32)(power_w * 1000UL);
         for (i=0;i<2;i++) {
-            p = rom_map(buf,len,pwr_sites[i],4);
+            p = rom_map(buf,len,lay->pwr_sites[i],4);
             if (!p || rd32(p) != 0x0003d090U) return 0;
         }
-        for (i=0;i<2;i++) { p = rom_map(buf,len,pwr_sites[i],4); wr32(p, pw); }
+        for (i=0;i<2;i++) { p = rom_map(buf,len,lay->pwr_sites[i],4); wr32(p, pw); }
         pr_info("vbios_patch: power limit set to %lu W\n", power_w);
     }
     {

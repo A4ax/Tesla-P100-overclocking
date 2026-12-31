@@ -17,29 +17,36 @@ driver.
 
 ### Matching and validation
 
-Before patching, the module checks the stock values at the P-State/VP slots
-it expects. If the card's vBIOS layout differs, it refuses to patch instead of
+Before patching, the module identifies the vBIOS layout from the card's stock
+values. If none of the known layouts matches, it refuses to patch instead of
 writing random offsets:
 
 - P-State records: high-14-bit field must be `0x0a61` (2657 = 2 × 1328.5 MHz)
 - VP slots: must contain `0x02984a61`
 - VFE clamp constants: must contain float `2656.0` (`0x45261000`)
+- AVFS coefficients: all 20 stock patterns must match
+- HBM PLL/packed/table fields and power fields: stock patterns must match
+
+Supported layouts are auto-detected by these signatures:
+
+- `86.00.4D.00.01` (PCIR rev `0x85`)
+- `86.00.41.00.06` (PCIR rev `0x84`)
 
 ### Offsets patched
 
 Logical vBIOS offsets (the driver buffer uses a `0xaa55` layout with a `0xa00`
 base; `rom_map()` handles both NVGI and legacy images):
 
-| Logical offset | Purpose | Stable patch |
-|---|---|---|
-| `0xbb38` | P0 GPC max field | `2657 → 3113` (1556 MHz ceiling) |
-| `0xbb3e` | P0 XBAR max field | `2657 → 3113` |
-| `0xbb44` | P0 LTC max field | `2657 → 3113` |
-| `0xbb50` | P0 SYS max field | `2657 → 3113` |
-| `0xbbd7`, `0xbc00` | Virtual P-State slots | packed `3113 | 3113<<14` |
-| `0xc200`, `0xc290` | VFE AVFS frequency clamps | float `2656 → 3113` |
-| `0xc2a8..0xc3fc` | 20 VFE AVFS quadratic coefficients | scaled for the 1556 target |
-| `0xcdfc`, `0xce00` | Power envelope rated/max fields | `250 W → 300 W` |
+| Purpose | `86.00.4D.00.01` | `86.00.41.00.06` | Stable patch |
+|---|---|---|---|
+| P0 GPC/XBAR/LTC/SYS max fields | `0xbb38`, `0xbb3e`, `0xbb44`, `0xbb50` | `0xbb26`, `0xbb2c`, `0xbb32`, `0xbb3e` | `2657 → 3113` (1556 MHz ceiling) |
+| Virtual P-State slots | `0xbbd7`, `0xbc00` | `0xbbc3`, `0xbbec` | packed `3113 \| 3113<<14` |
+| VFE AVFS frequency clamps | `0xc200`, `0xc290` | `0xc1ec`, `0xc27c` | float `2656 → 3113` |
+| 20 VFE AVFS quadratic coefficients | `0xc2a8..0xc3fc` | `0xc294..0xc3e8` | scaled for the 1556 target |
+| HBM PLL word | `0x9620` | `0x9625` | NDIV 60 → 810 MHz |
+| HBM packed clock fields (5) | `0xbb4a`, `0xbb91`, `0xbc35`, `0xbc5e`, `0xbc87` | `0xbb38`, `0xbb7d`, `0xbc21`, `0xbc4a`, `0xbc73` | 715 → 810 MHz |
+| HBM clock table entries (2) | `0x80ec`, `0xbb48` | `0x80e4`, `0xbb36` | 715 → 810 MHz |
+| Power envelope rated/max fields | `0xcdfc`, `0xce00` | `0xcdd7`, `0xcddb` | `250 W → 300 W` |
 
 The patch is written into the driver's RAM vBIOS image and checksummed; it
 does not modify the card's flash ROM.

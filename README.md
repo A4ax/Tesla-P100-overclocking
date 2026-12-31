@@ -94,7 +94,9 @@ docs/RISKS.md              Safety, failure modes and recovery
 Reference test environment: Linux 7.0-series kernel, NVIDIA 580.196.07,
 P100 PCIe 16GB. Other driver versions may be incompatible; `vbios_patch`
 validates the stock vBIOS table patterns before writing and refuses to patch
-if they differ.
+if they differ. Two RAM-vBIOS layouts are recognised and auto-detected by
+their stock signatures: vBIOS `86.00.4D.00.01` (PCIR rev `0x85`) and
+`86.00.41.00.06` (PCIR rev `0x84`).
 
 ## Install (plug and play)
 

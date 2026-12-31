@@ -56,10 +56,12 @@ Read this before running `install.sh`.
      power cycle if reboot cannot complete) is required.
 
 6. **Compatibility**
-   - The module patching offsets and stock validation values target the
-     P100 PCIe 16GB vBIOS/GP100 layout. `vbios_patch` checks stock patterns at
-     the offsets it touches and refuses to patch on mismatch; still, only use
-     on a P100 PCIe 16GB (`10de:15f8`).
+   - `vbios_patch` supports the P100 PCIe 16GB GP100 layouts for vBIOS
+     `86.00.4D.00.01` (PCIR rev `0x85`) and `86.00.41.00.06` (PCIR rev `0x84`),
+     auto-detected by stock patterns. It checks stock patterns at every offset
+     it touches and refuses to patch on mismatch; still, only use on a P100
+     PCIe 16GB (`10de:15f8`). Other vBIOS layouts need their own offset table
+     and validation.
    - Other driver versions may change `_nv059940rm` behavior or vBIOS parsing.
    - The HBM module targets the first `10de:15f8` device; multi-P100 systems
      are not validated.
